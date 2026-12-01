@@ -22,10 +22,14 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-/** Make a directory (parents included) and chmod it 0755 at once. */
+/** Make a directory (parents included) and chmod it 0755 at once — but only
+ * if this call created it. A directory that already existed (e.g. the
+ * grader's root-owned /output mount) must NOT be chmodded: we do not own it
+ * and chmod fails EPERM, killing the run. */
 function mkdir0755(path: string): void {
+  const existed = existsSync(path);
   mkdirSync(path, { recursive: true });
-  chmodSync(path, 0o755);
+  if (!existed) chmodSync(path, 0o755);
 }
 
 /** Chmod every directory under `root` (itself included) 0755, files 0644. */
