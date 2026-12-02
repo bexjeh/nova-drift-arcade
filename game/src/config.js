@@ -56,6 +56,39 @@ export const RAY = {
   warnTime: 0.9,
 };
 
+/** Drift jellies: slow bells that split into two small ones when shattered. */
+export const JELLY = {
+  radius: { big: 26, small: 14 },
+  hp: { big: 2, small: 1 },
+  score: { big: 60, small: 30 },
+  speed: { big: 42, small: 95 },
+};
+
+/** The Angler King: the boss that guards every 5th wave. Big, slow to turn,
+ * telegraphs a charge, spawns eels while it lives, worth 2,000 on the kill. */
+export const BOSS = {
+  radius: 64,
+  hp: 30,
+  score: 2000,
+  pearls: 10,
+  chaseSpeed: 95,
+  chargeSpeed: 540,
+  chargeTime: 0.7,
+  telegraphTime: 0.8,
+  recoverTime: 1.2,
+  chargeEvery: 7,
+  eelEvery: 6,
+  maxEels: 2,
+};
+
+/** Power-up orbs: eels sometimes drop one, the glimmerfish always does. */
+export const POWERUP = {
+  radius: 13,
+  life: 14,
+  tripleDuration: 8,
+  eelDropChance: 0.25,
+};
+
 /** Pearls: the glowing salvage shards drop when they shatter. */
 export const PEARL = { radius: 9, value: 10, life: 12 };
 
@@ -68,28 +101,34 @@ export const GRAZE = { radius: 34, score: 25, reset: 260 };
 /** Overdrive: chaining 20 pearls without a break fires the harpoon gun twice as fast for 4 s. */
 export const OVERDRIVE = { comboNeeded: 20, duration: 4 };
 
-/** Wave N fields this many shards, plus eels from phase 2 and rays from phase 3. */
+/** Wave N fields this many shards, plus eels from phase 2, rays from phase 3,
+ * jellies from wave 2, and the Angler King on every 5th wave. */
 export const WAVE = {
-  shards: (wave) => 8 + wave * 4,
+  shards: (wave) => 12 + wave * 5,
   eels: (wave) => (wave >= 3 ? wave - 2 : 0),
   rays: (wave) => (wave >= 5 ? Math.min(wave - 4, 4) : 0),
+  jellies: (wave) => (wave >= 2 ? Math.min(1 + Math.floor(wave / 3), 3) : 0),
+  bossWave: (wave) => wave % 5 === 0,
   glimmers: (wave) => (wave >= 2 ? 1 : 0),
-  spawnInterval: (wave) => Math.max(0.18, 0.55 - wave * 0.05),
+  spawnInterval: (wave) => Math.max(0.15, 0.45 - wave * 0.04),
   clearBonus: (wave) => 200 + wave * 100,
   breather: 2.6,
 };
 
 /** How many particles and floating texts can exist at once; the pools are capped, never grown. */
-export const POOL = { particles: 420, floaters: 24, bullets: 96 };
+export const POOL = { particles: 420, floaters: 16, bullets: 96 };
 
 export const PALETTE = {
-  waterTop: '#06233d',
-  waterBottom: '#010a18',
-  rayA: 'rgba(46, 160, 190, 0.20)',
-  rayB: 'rgba(46, 190, 160, 0.13)',
+  waterTop: '#0a4a6b',
+  waterBottom: '#042a44',
+  rayA: 'rgba(80, 190, 220, 0.28)',
+  rayB: 'rgba(80, 220, 190, 0.20)',
   snow: '#cfe8ff',
-  kelp: '#0a2f2b',
-  kelpEdge: '#14524a',
+  kelp: '#0d4a40',
+  kelpEdge: '#1e8a76',
+  coral: '#ff7a9e',
+  coralEdge: '#d14a72',
+  coralB: '#ff9f43',
   grid: 'rgba(120, 200, 255, 0.05)',
   player: '#ffd166',
   playerDark: '#a86f1b',
@@ -107,6 +146,11 @@ export const PALETTE = {
   pearlGlow: '#2affc9',
   glimmer: '#ffd94d',
   shield: '#7ab8ff',
+  jelly: '#ff8fd0',
+  jellyDark: '#c94f9e',
+  boss: '#3a2a5e',
+  bossBelly: '#6b4fa8',
+  bossLure: '#ffe066',
   text: '#eef3ff',
   muted: '#9aa7c7',
   danger: '#ff5d5d',

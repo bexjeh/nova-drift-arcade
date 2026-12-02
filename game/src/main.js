@@ -12,7 +12,7 @@
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createAudio } from './audio.js';
-import { createWorld, EVENT_BOOM, EVENT_CLEAR, EVENT_DASH, EVENT_GRAZE, EVENT_HIT, EVENT_OVER, EVENT_OVERDRIVE, EVENT_PICKUP, EVENT_SHOOT, EVENT_WAVE } from './world.js';
+import { createWorld, EVENT_BOOM, EVENT_BOSS, EVENT_CLEAR, EVENT_DASH, EVENT_GRAZE, EVENT_HIT, EVENT_OVER, EVENT_OVERDRIVE, EVENT_PICKUP, EVENT_POWERUP, EVENT_SHOOT, EVENT_WAVE } from './world.js';
 import { ACTION_CONFIRM, ACTION_MUTE, ACTION_PAUSE, ACTION_RESTART, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { stageShot } from './shots.js';
@@ -53,10 +53,12 @@ function runShot(name) {
   const s = world.state;
   window.__shotState = {
     screen: scene.screen, score: s.score, lives: s.lives, wave: s.wave, kills: s.kills,
-    pearls: s.pearlsGot, grazes: s.grazes,
+    pearls: s.pearlsGot, grazes: s.grazes, bossKills: s.bossKills,
+    densityTop: scene.densityTop ?? null,
     onScreen: {
       shards: s.shards.length, eels: s.eels.length, rays: s.rays.length,
       glimmers: s.glimmers.length, pearls: s.pearls.length, bullets: s.bullets.length,
+      jellies: s.jellies.length, powerups: s.powerups.length, boss: s.boss ? 1 : 0,
       parts: s.parts.length, floats: s.floats.length,
     },
   };
@@ -131,6 +133,8 @@ function runGame() {
     if (events & EVENT_CLEAR) audio.clear();
     if (events & EVENT_OVERDRIVE) audio.overdrive();
     if (events & EVENT_GRAZE) audio.graze();
+    if (events & EVENT_BOSS) audio.boss();
+    if (events & EVENT_POWERUP) audio.powerup();
     if (events & EVENT_HIT) {
       audio.hit();
       announce(world.state.lives === 1 ? 'Hit. 1 life left.' : `Hit. ${world.state.lives} lives left.`);
@@ -199,6 +203,12 @@ function runGame() {
     get pearls() { return world.state.pearlsGot; },
     get grazes() { return world.state.grazes; },
     get combo() { return world.state.combo; },
+    get boss() {
+      const b = world.state.boss;
+      return b ? { hp: b.hp, maxHp: b.maxHp, state: b.state } : null;
+    },
+    get jellies() { return world.state.jellies.length; },
+    get powerups() { return world.state.powerups.length; },
     get player() {
       const p = world.state.player;
       return { x: Math.round(p.x), y: Math.round(p.y), alive: p.alive };

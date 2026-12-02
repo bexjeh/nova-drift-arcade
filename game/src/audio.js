@@ -164,6 +164,18 @@ export function createAudio() {
       if (!context || muted) return;
       tone(now(), 1567.98, 0.06, 'sine', 0.1);
     },
+    boss() {
+      if (!context || muted) return;
+      const at = now();
+      noise(at, 0.7, 0.3, 300);
+      tone(at, 90, 0.7, 'sawtooth', 0.22, 38);
+      tone(at + 0.1, 65.41, 0.6, 'triangle', 0.2, 49);
+    },
+    powerup() {
+      if (!context || muted) return;
+      const at = now();
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(at + i * 0.06, f, 0.14, 'square', 0.1));
+    },
     wave() {
       if (!context || muted) return;
       const at = now();

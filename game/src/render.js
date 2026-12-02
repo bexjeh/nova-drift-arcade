@@ -8,6 +8,8 @@
 
 import { FONT, FONT_DISPLAY, PALETTE, PLAYER, VIEW, WORLD } from './config.js';
 import { phaseForWave } from './phases.js';
+import { drawBoss } from './boss.js';
+import { drawJelly, drawPowerup } from './enemies.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -40,8 +42,15 @@ export function createRenderer(canvas) {
     gradient.addColorStop(1, PALETTE.waterBottom);
     wctx.fillStyle = gradient;
     wctx.fillRect(0, 0, WORLD.width, WORLD.height);
+    // Sunlit surface: a bright band at the top, so the trench reads as water
+    // lit from above instead of a black void.
+    const surface = wctx.createLinearGradient(0, 0, 0, 150);
+    surface.addColorStop(0, 'rgba(190, 240, 255, 0.34)');
+    surface.addColorStop(1, 'rgba(190, 240, 255, 0)');
+    wctx.fillStyle = surface;
+    wctx.fillRect(0, 0, WORLD.width, 150);
     // God rays: shafts of light slanting down from the surface.
-    for (let i = 0; i < 6; i += 1) {
+    for (let i = 0; i < 9; i += 1) {
       const x = 120 + random() * (WORLD.width - 240);
       const topW = 60 + random() * 90;
       const botW = topW + 120 + random() * 160;
@@ -63,11 +72,11 @@ export function createRenderer(canvas) {
       const x = random() * WORLD.width;
       const y = random() * WORLD.height;
       const r = 90 + random() * 200;
-      const color = [PALETTE.shardDark, '#0e3a5c', '#123f3a'][i % 3];
+      const color = [PALETTE.shardDark, '#0e5a7c', '#14604f', '#7a3a5c'][i % 4];
       const glow = wctx.createRadialGradient(x, y, 0, x, y, r);
       glow.addColorStop(0, color);
       glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      wctx.globalAlpha = 0.45;
+      wctx.globalAlpha = 0.6;
       wctx.fillStyle = glow;
       wctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
@@ -143,6 +152,29 @@ export function createRenderer(canvas) {
       ctx.fill();
       ctx.stroke();
     }
+    // Coral clusters: warm pink and orange fans between the kelp, so the
+    // floor reads in colour even at a glance.
+    for (let i = 0; i < 5; i += 1) {
+      const x = 210 + i * 300 + ((i * 71) % 80);
+      const base = WORLD.height;
+      const coral = i % 2 ? PALETTE.coral : PALETTE.coralB;
+      const edge = i % 2 ? PALETTE.coralEdge : '#c96a1e';
+      ctx.fillStyle = coral;
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 1.5;
+      for (let b = -2; b <= 2; b += 1) {
+        const bx = x + b * 12;
+        const bh = 34 + ((i * 29 + (b + 2) * 13) % 30);
+        const sway = Math.sin(time * 0.9 + i * 2.1 + b) * 5;
+        ctx.beginPath();
+        ctx.moveTo(bx - 6, base);
+        ctx.quadraticCurveTo(bx - 8 + sway, base - bh * 0.6, bx + sway, base - bh);
+        ctx.quadraticCurveTo(bx + 8 + sway, base - bh * 0.6, bx + 6, base);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
     ctx.restore();
   }
 
@@ -204,9 +236,16 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.arc(6, 0, 6.5, 0, TWO_PI);
     ctx.fill();
+    // The pilot: two eyes in the dome, always looking where the sub aims.
     ctx.fillStyle = '#0a2f2b';
     ctx.beginPath();
-    ctx.arc(8, -1, 2.6, 0, TWO_PI);
+    ctx.arc(8, -2.6, 1.7, 0, TWO_PI);
+    ctx.arc(8, 2.6, 1.7, 0, TWO_PI);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(8.6, -3.1, 0.6, 0, TWO_PI);
+    ctx.arc(8.6, 2.1, 0.6, 0, TWO_PI);
     ctx.fill();
     if (!simple) {
       // Propeller at the tail.
@@ -235,12 +274,14 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.restore();
     }
-    // Banking: the sub leans into its sideways drift.
+    // Banking: the sub leans into its sideways drift. Drawn a quarter larger
+    // than its collision circle, so the pilot reads at a glance while the
+    // hitbox stays a touch forgiving.
     const forwardX = Math.cos(player.angle);
     const forwardY = Math.sin(player.angle);
     const lateral = -player.vx * forwardY + player.vy * forwardX;
     const bank = Math.max(-0.22, Math.min(0.22, lateral * 0.0009));
-    drawSub(player.x, player.y, player.angle + bank, 1, PALETTE.player, 1);
+    drawSub(player.x, player.y, player.angle + bank, 1.25, PALETTE.player, 1);
     if (player.thrust > 0.15) {
       const flame = 10 + player.thrust * 14 + Math.sin(time * 40) * 3;
       ctx.save();
@@ -599,6 +640,28 @@ export function createRenderer(canvas) {
       ctx.font = `bold 13px ${FONT}`;
       ctx.fillText('OVERDRIVE!', 150, VIEW.height - 22);
     }
+    if (state.player.tripleTimer > 0) {
+      ctx.fillStyle = PALETTE.gold;
+      ctx.font = `bold 13px ${FONT}`;
+      ctx.fillText(`TRIPLE ${Math.ceil(state.player.tripleTimer)}s`, 150, VIEW.height - 40);
+    }
+
+    // Boss health bar, under the score while the Angler King lives.
+    if (state.boss) {
+      const width = 260;
+      const frac = Math.max(0, state.boss.hp / state.boss.maxHp);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = PALETTE.danger;
+      ctx.font = `bold 13px ${FONT}`;
+      ctx.fillText('THE ANGLER KING', VIEW.width / 2, 100);
+      ctx.fillStyle = 'rgba(255, 93, 93, 0.25)';
+      ctx.fillRect(VIEW.width / 2 - width / 2, 106, width, 9);
+      ctx.fillStyle = PALETTE.danger;
+      ctx.fillRect(VIEW.width / 2 - width / 2, 106, width * frac, 9);
+      ctx.strokeStyle = 'rgba(255, 93, 93, 0.6)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(VIEW.width / 2 - width / 2, 106, width, 9);
+    }
 
     // Wave banner, centre screen.
     if (state.bannerTimer > 0 && screen === SCREEN_PLAY) {
@@ -637,8 +700,8 @@ export function createRenderer(canvas) {
     ctx.fillStyle = PALETTE.muted;
     ctx.font = `16px ${FONT}`;
     ctx.fillText('Shatter crystal shards, gather the pearls they drop, chain pickups for a bigger multiplier.', VIEW.width / 2, 402);
-    ctx.fillText('Hunter eels chase you. Torpedo rays telegraph their path — get out of the line.', VIEW.width / 2, 426);
-    ctx.fillText('A golden glimmerfish is worth 500 — and a near miss pays too.', VIEW.width / 2, 450);
+    ctx.fillText('Eels chase you, jellies split when shattered, rays telegraph their path — get out of the line.', VIEW.width / 2, 426);
+    ctx.fillText('A glimmerfish is worth 500. Every 5th wave the ANGLER KING rises — sink it for 2,000.', VIEW.width / 2, 450);
     const pulse = 0.65 + 0.35 * Math.sin(time * 3.5);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = PALETTE.text;
@@ -689,7 +752,8 @@ export function createRenderer(canvas) {
     ctx.fillText(state.score >= best && state.score > 0 ? '★ NEW BEST ★' : `BEST  ${best}`, VIEW.width / 2, 406);
     ctx.fillStyle = PALETTE.muted;
     ctx.font = `18px ${FONT}`;
-    ctx.fillText(`Reached wave ${state.wave} (${phaseForWave(state.wave).name})  ·  ${state.kills} shards shattered  ·  ${state.pearlsGot} pearls salvaged`, VIEW.width / 2, 452);
+    const bossLine = state.bossKills > 0 ? `  ·  ${state.bossKills} angler king${state.bossKills > 1 ? 's' : ''} sunk` : '';
+    ctx.fillText(`Reached wave ${state.wave} (${phaseForWave(state.wave).name})  ·  ${state.kills} shards shattered  ·  ${state.pearlsGot} pearls salvaged${bossLine}`, VIEW.width / 2, 452);
     const pulse = 0.65 + 0.35 * Math.sin(time * 3.5);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = PALETTE.text;
@@ -722,8 +786,11 @@ export function createRenderer(canvas) {
       for (const shard of state.shards) drawShard(shard);
       for (const eel of state.eels) drawEel(eel, time);
       for (const ray of state.rays) drawRay(ray);
+      for (const jelly of state.jellies) drawJelly(ctx, jelly, time);
       for (const glimmer of state.glimmers) drawGlimmer(glimmer, time);
+      for (const orb of state.powerups) drawPowerup(ctx, orb, time);
       for (const pearl of state.pearls) drawPearl(pearl, time);
+      if (state.boss) drawBoss(ctx, state.boss, time);
       drawBullets(state);
       drawPlayer(state, time);
       drawParticles(state);

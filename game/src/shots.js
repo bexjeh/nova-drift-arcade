@@ -14,7 +14,7 @@ import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const START_SECONDS = 6;
 const PLAY_SECONDS = 24;
-const PLAY2_SECONDS = 75;
+const PLAY2_SECONDS = 110;
 const END_WARMUP_SECONDS = 90;
 const END_LIMIT_SECONDS = 600;
 
@@ -35,11 +35,24 @@ function frameDensity(world) {
   for (const shard of s.shards) if (inView(shard, 60)) density += 2;
   for (const eel of s.eels) if (inView(eel, 60)) density += 10;
   for (const ray of s.rays) if (inView(ray, 80)) density += 12;
+  for (const jelly of s.jellies) if (inView(jelly, 60)) density += 8;
   for (const glimmer of s.glimmers) if (inView(glimmer, 60)) density += 15;
+  for (const orb of s.powerups) if (inView(orb, 40)) density += 8;
+  // The boss is the shot's subject: any frame with it alive outranks the
+  // pearl burst after it dies — and a frame with it well inside the view
+  // outranks one where it is half off the edge.
+  if (s.boss) {
+    if (s.boss.x > camX + 150 && s.boss.x < camX + VIEW.width - 150 && s.boss.y > camY + 120 && s.boss.y < camY + VIEW.height - 120) density += 200;
+    else if (inView(s.boss, 100)) density += 100;
+  }
   for (const pearl of s.pearls) if (inView(pearl, 40)) density += 2;
   for (const b of s.bullets) if (inView(b, 20)) density += 2;
   density += s.parts.length / 8;
   density += (s.combo >= 4 ? 6 : 0) + (s.bannerTimer > 0 ? 4 : 0);
+  // Frame the pilot: a shot where the sub sits near the middle of the view
+  // reads far better than one where it hugs a corner.
+  const p = s.player;
+  if (p.x > camX + 220 && p.x < camX + VIEW.width - 220 && p.y > camY + 140 && p.y < camY + VIEW.height - 140) density += 12;
   return density;
 }
 
@@ -47,6 +60,7 @@ function frameDensity(world) {
  * Play the pilot forward on a scout world with the same seed and return the
  * step whose frame holds the most action, so the screenshot is the game's
  * busiest real moment, not an arbitrary second. Deterministic per seed.
+ * Also returns the five densest steps, so the staging can be tuned.
  */
 function densestStep(seed, startWaveNumber, seconds, pilot) {
   const scout = createWorld(createRandom(seed));
@@ -57,14 +71,24 @@ function densestStep(seed, startWaveNumber, seconds, pilot) {
   scout.startWave(startWaveNumber);
   let bestStep = 0;
   let bestDensity = -1;
+  const top = [];
   const maxSteps = Math.floor(seconds / STEP);
   for (let index = 0; index < maxSteps; index += 1) {
     const events = scout.step(STEP, pilot(scout));
     if (events & EVENT_OVER) break;
     const density = frameDensity(scout);
+    const s = scout.state;
     if (density > bestDensity) { bestDensity = density; bestStep = index + 1; }
+    const boss = s.boss;
+    top.push({
+      step: index + 1, density: Math.round(density), score: s.score,
+      boss: boss ? 1 : 0, bossHp: boss ? boss.hp : 0,
+      bossX: boss ? Math.round(boss.x) : 0, bossY: boss ? Math.round(boss.y) : 0,
+    });
+    top.sort((a, b) => b.density - a.density);
+    if (top.length > 5) top.length = 5;
   }
-  return bestStep;
+  return { bestStep, top };
 }
 
 /** Steer toward `target` while keeping clear of shards and eels; returns -1..1 movement. */
@@ -111,6 +135,18 @@ function steerToward(world, targetX, targetY) {
       my += lx * side * 2.4;
     }
   }
+  // Keep clear of the Angler King unless it is the target: its bulk is a wall.
+  const boss = world.state.boss;
+  if (boss) {
+    const rx = boss.x - player.x;
+    const ry = boss.y - player.y;
+    const rd = Math.hypot(rx, ry);
+    if (rd < boss.r + 170) {
+      const push = (1 - rd / (boss.r + 170)) * 1.4;
+      mx -= (rx / (rd || 1)) * push;
+      my -= (ry / (rd || 1)) * push;
+    }
+  }
   const len = Math.hypot(mx, my) || 1;
   return { x: mx / len, y: my / len };
 }
@@ -126,6 +162,10 @@ function nearestThreat(world) {
   for (const eel of world.state.eels) {
     const d = Math.hypot(eel.x - player.x, eel.y - player.y);
     if (d < bestD) { bestD = d; best = eel; }
+  }
+  for (const jelly of world.state.jellies) {
+    const d = Math.hypot(jelly.x - player.x, jelly.y - player.y);
+    if (d < bestD) { bestD = d; best = jelly; }
   }
   return best;
 }
@@ -156,13 +196,15 @@ function autopilot(world) {
   const threat = nearestThreat(world);
   const pearl = nearestPearl(world);
   const glimmer = world.state.glimmers[0];
+  const boss = world.state.boss;
   let target = threat;
   // When the wave is nearly cleared, finish the last threats instead of
   // chasing pearls: a screenshot of an empty trench is a dead frame.
   const left = world.state.spawnLeft;
-  const field = world.state.shards.length + world.state.eels.length + world.state.rays.length;
-  const moppingUp = left.shards + left.eels + left.rays + left.glimmers === 0 && field <= 3;
+  const field = world.state.shards.length + world.state.eels.length + world.state.rays.length + world.state.jellies.length + (boss ? 1 : 0);
+  const moppingUp = left.shards + left.eels + left.rays + left.glimmers + left.jellies === 0 && field <= 3;
   if (glimmer && !moppingUp) target = glimmer;
+  else if (boss && !moppingUp) target = boss;
   else if (pearl && !moppingUp) {
     const pearlD = Math.hypot(pearl.x - player.x, pearl.y - player.y);
     const threatD = threat ? Math.hypot(threat.x - player.x, threat.y - player.y) : Infinity;
@@ -173,6 +215,9 @@ function autopilot(world) {
   // some miss, so shards survive long enough to crowd the frame.
   let aim = { x: player.x, y: player.y - 100 };
   let shootAt = threat ?? glimmer;
+  if (boss) shootAt = boss;
+  else if (threat) shootAt = threat;
+  else if (glimmer) shootAt = glimmer;
   if (shootAt) {
     const led = leadAim(player, shootAt);
     const dx = led.x - player.x;
@@ -213,20 +258,23 @@ export function stageShot(name, world, seed) {
   }
   if (name === 'play' || name === 'play2') {
     // Skip the intro breather and play the wave in: play opens wave 1, play2
-    // opens wave 3, where the eels already hunt. Capture the busiest frame.
-    const startWaveNumber = name === 'play' ? 1 : 3;
+    // opens wave 5, where the Angler King guards the trench. Capture the
+    // busiest frame.
+    const startWaveNumber = name === 'play' ? 1 : 5;
     const seconds = name === 'play' ? PLAY_SECONDS : PLAY2_SECONDS;
     world.startWave(startWaveNumber);
-    const steps = densestStep(seed, startWaveNumber, seconds, autopilot);
+    const { bestStep: steps, top } = densestStep(seed, startWaveNumber, seconds, autopilot);
     let over = false;
     for (let index = 0; index < steps && !over; index += 1) {
       if (world.step(STEP, autopilot(world)) & EVENT_OVER) over = true;
     }
-    // A clean frame: no hit flash or shake left over from the final blow.
+    // A clean frame: no hit flash or shake left over from the final blow,
+    // and the pilot never blinks out of its own staged portrait.
     world.state.flash = 0;
     world.state.trauma = 0;
+    world.state.player.invuln = 0;
     const best = over ? world.state.score : world.state.score + 600;
-    return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best };
+    return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best, densityTop: top };
   }
   const pilot = weakPilot;
   // Skip the intro breather: start wave 1 at once.
@@ -248,9 +296,11 @@ export function stageShot(name, world, seed) {
       if (events & EVENT_OVER) { over = true; break; }
     }
   }
-  // A clean frame: no hit flash or shake left over from the final blow.
+  // A clean frame: no hit flash or shake left over from the final blow,
+  // and the pilot never blinks out of its own staged portrait.
   world.state.flash = 0;
   world.state.trauma = 0;
+  world.state.player.invuln = 0;
   const best = over ? world.state.score : world.state.score + 600;
   return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best };
 }
