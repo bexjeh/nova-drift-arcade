@@ -1,11 +1,17 @@
-// The whole simulation: the ship, rocks, seekers, comets, cores, bullets and
-// particles, in one fixed-step world. Nothing here touches the DOM or the
-// canvas; the renderer reads `state` and the audio hooks live on `events`.
+// The whole simulation: the submersible, crystal shards, hunter eels, torpedo
+// rays, glimmerfish, pearls, harpoons and particles, in one fixed-step world.
+// Nothing here touches the DOM or the canvas; the renderer reads `state` and
+// the audio hooks live on `events`.
 //
-// Scoring pays for risk: cores are worth more the longer the pickup chain
-// runs, and diving into a rock cluster to grab them is where the points are.
+// Scoring pays for risk: pearls are worth more the longer the pickup chain
+// runs, diving into a shard cluster to grab them is where the points are, a
+// graze pays for nerve, and a golden glimmerfish is worth chasing across the
+// trench. Five phases escalate the descent: the shallows, the hunt, the
+// surge, the swarm, the abyss.
 
-import { COMBO_WINDOW, COMET, CORE, LIVES, MAX_COMBO_MULT, PLAYER, POOL, ROCK, SEEKER, STEP, WAVE, WORLD } from './config.js';
+import { EEL, GLIMMER, GRAZE, LIVES, MAX_COMBO_MULT, OVERDRIVE, PEARL, PLAYER, POOL, RAY, SHARD, STEP, WAVE, WORLD } from './config.js';
+import { COMBO_WINDOW } from './config.js';
+import { phaseForWave, waveBanner } from './phases.js';
 import { angle, int, pick, range } from './random.js';
 
 export const EVENT_HIT = 1;
@@ -16,27 +22,30 @@ export const EVENT_PICKUP = 16;
 export const EVENT_SHOOT = 32;
 export const EVENT_BOOM = 64;
 export const EVENT_DASH = 128;
+export const EVENT_OVERDRIVE = 256;
+export const EVENT_GRAZE = 512;
 
 const TWO_PI = Math.PI * 2;
 
-function makeRock(random, size, x, y) {
-  const speed = ROCK.speed[size] * range(random, 0.7, 1.3);
+function makeShard(random, size, x, y, speedMult) {
+  const speed = SHARD.speed[size] * range(random, 0.7, 1.3) * (speedMult ?? 1);
   const heading = angle(random);
   const points = [];
-  const bumps = 9;
-  for (let i = 0; i < bumps; i += 1) points.push(range(random, 0.72, 1.08));
+  const bumps = 7;
+  for (let i = 0; i < bumps; i += 1) points.push(range(random, 0.6, 1.15));
   return {
-    kind: 'rock',
+    kind: 'shard',
     size,
     x, y,
     vx: Math.cos(heading) * speed,
     vy: Math.sin(heading) * speed,
-    r: ROCK.radius[size],
-    hp: ROCK.hp[size],
+    r: SHARD.radius[size],
+    hp: SHARD.hp[size],
     rot: angle(random),
     vr: range(random, -1.4, 1.4),
     points,
     flash: 0,
+    grazed: false,
   };
 }
 
@@ -65,7 +74,7 @@ export function createWorld(random) {
     mult: 1,
     waveState: 'intro',
     waveTimer: 1.2,
-    spawnLeft: { rocks: 0, seekers: 0, comets: 0 },
+    spawnLeft: { shards: 0, eels: 0, rays: 0, glimmers: 0 },
     spawnTimer: 0,
     banner: '',
     bannerTimer: 0,
@@ -73,19 +82,21 @@ export function createWorld(random) {
     flash: 0,
     hitStop: 0,
     kills: 0,
-    coresGot: 0,
+    pearlsGot: 0,
+    grazes: 0,
     player: null,
     bullets: [],
-    rocks: [],
-    seekers: [],
-    comets: [],
-    cores: [],
+    shards: [],
+    eels: [],
+    rays: [],
+    glimmers: [],
+    pearls: [],
     parts: [],
     floats: [],
     stars: [],
   };
 
-  // The starfield is fixed for the world's seed, so staged screenshots repeat.
+  // The marine snow is fixed for the world's seed, so staged screenshots repeat.
   for (let i = 0; i < 150; i += 1) {
     state.stars.push({
       x: random() * WORLD.width,
@@ -150,50 +161,61 @@ export function createWorld(random) {
     addFloat(x, y, `+${gained}`, '#ffe066', 17);
   }
 
-  function spawnCore(x, y) {
-    state.cores.push({
+  function spawnPearl(x, y) {
+    state.pearls.push({
       x, y,
       vx: range(random, -40, 40),
       vy: range(random, -40, 40),
-      r: CORE.radius,
-      life: CORE.life,
+      r: PEARL.radius,
+      life: PEARL.life,
       pulse: range(random, 0, TWO_PI),
     });
   }
 
-  function explodeRock(rock) {
-    addParticles(rock.x, rock.y, 10 + rock.size * 6, '#e8c9a0', 260, 0.7, 4);
-    addParticles(rock.x, rock.y, 6, '#ff9f43', 180, 0.5, 3);
-    addRing(rock.x, rock.y, 'rgba(255, 200, 120, 0.8)', rock.r + 18);
-    state.trauma = Math.min(1, state.trauma + 0.12 + rock.size * 0.05);
+  function burstShard(shard) {
+    addParticles(shard.x, shard.y, 10 + shard.size * 6, '#d3c8ff', 260, 0.7, 4);
+    addParticles(shard.x, shard.y, 6, '#8b7bff', 180, 0.5, 3);
+    addRing(shard.x, shard.y, 'rgba(180, 160, 255, 0.8)', shard.r + 18);
+    state.trauma = Math.min(1, state.trauma + 0.12 + shard.size * 0.05);
     state.hitStop = Math.max(state.hitStop, 0.035);
-    if (rock.size > 1) {
+    if (shard.size > 1) {
       for (let i = 0; i < 2; i += 1) {
-        const child = makeRock(random, rock.size - 1, rock.x + range(random, -12, 12), rock.y + range(random, -12, 12));
+        const child = makeShard(random, shard.size - 1, shard.x + range(random, -12, 12), shard.y + range(random, -12, 12), phaseForWave(state.wave).shardSpeed);
         const heading = angle(random);
-        child.vx = Math.cos(heading) * ROCK.speed[rock.size - 1] * range(random, 1, 1.4);
-        child.vy = Math.sin(heading) * ROCK.speed[rock.size - 1] * range(random, 1, 1.4);
-        state.rocks.push(child);
+        child.vx = Math.cos(heading) * SHARD.speed[shard.size - 1] * range(random, 1, 1.4);
+        child.vy = Math.sin(heading) * SHARD.speed[shard.size - 1] * range(random, 1, 1.4);
+        state.shards.push(child);
       }
     }
-    if (random() < (rock.size === 3 ? 0.9 : rock.size === 2 ? 0.55 : 0.3)) spawnCore(rock.x, rock.y);
+    if (random() < (shard.size === 3 ? 0.95 : shard.size === 2 ? 0.7 : 0.45)) spawnPearl(shard.x, shard.y);
   }
 
-  function killSeeker(seeker) {
-    addParticles(seeker.x, seeker.y, 22, '#ff5d7a', 300, 0.8, 4);
-    addParticles(seeker.x, seeker.y, 8, '#ffd166', 200, 0.5, 3);
-    addRing(seeker.x, seeker.y, 'rgba(255, 93, 122, 0.8)', 52);
+  function killEel(eel) {
+    addParticles(eel.x, eel.y, 22, '#ff5d7a', 300, 0.8, 4);
+    addParticles(eel.x, eel.y, 8, '#ffd166', 200, 0.5, 3);
+    addRing(eel.x, eel.y, 'rgba(255, 93, 122, 0.8)', 52);
     state.trauma = Math.min(1, state.trauma + 0.2);
     state.hitStop = Math.max(state.hitStop, 0.04);
-    if (random() < 0.5) spawnCore(seeker.x, seeker.y);
+    if (random() < 0.5) spawnPearl(eel.x, eel.y);
+  }
+
+  function killGlimmer(glimmer, events) {
+    addParticles(glimmer.x, glimmer.y, 30, '#ffd94d', 340, 0.9, 4);
+    addParticles(glimmer.x, glimmer.y, 10, '#ffffff', 220, 0.6, 3);
+    addRing(glimmer.x, glimmer.y, 'rgba(255, 217, 77, 0.9)', 70);
+    addFloat(glimmer.x, glimmer.y - 26, 'GLIMMER +500', '#ffd94d', 22);
+    for (let i = 0; i < GLIMMER.pearls; i += 1) spawnPearl(glimmer.x + range(random, -20, 20), glimmer.y + range(random, -20, 20));
+    state.trauma = Math.min(1, state.trauma + 0.25);
+    state.hitStop = Math.max(state.hitStop, 0.05);
+    events.value |= EVENT_BOOM;
   }
 
   function startWave(wave) {
     state.wave = wave;
     state.waveState = 'fight';
-    state.spawnLeft = { rocks: WAVE.rocks(wave), seekers: WAVE.seekers(wave), comets: WAVE.comets(wave) };
+    state.spawnLeft = { shards: WAVE.shards(wave), eels: WAVE.eels(wave), rays: WAVE.rays(wave), glimmers: WAVE.glimmers(wave) };
     state.spawnTimer = 0.4;
-    state.banner = `WAVE ${wave}`;
+    state.banner = waveBanner(wave);
     state.bannerTimer = 1.6;
   }
 
@@ -206,24 +228,26 @@ export function createWorld(random) {
     state.mult = 1;
     state.waveState = 'intro';
     state.waveTimer = 1.2;
-    state.banner = 'WAVE 1';
+    state.banner = waveBanner(1);
     state.bannerTimer = 1.6;
     state.trauma = 0;
     state.flash = 0;
     state.hitStop = 0;
     state.kills = 0;
-    state.coresGot = 0;
+    state.pearlsGot = 0;
+    state.grazes = 0;
     state.bullets.length = 0;
-    state.rocks.length = 0;
-    state.seekers.length = 0;
-    state.comets.length = 0;
-    state.cores.length = 0;
+    state.shards.length = 0;
+    state.eels.length = 0;
+    state.rays.length = 0;
+    state.glimmers.length = 0;
+    state.pearls.length = 0;
     state.parts.length = 0;
     state.floats.length = 0;
     resetPlayer();
-    // A few drifting rocks so the title screen already feels alive.
+    // A few drifting shards so the title screen already feels alive.
     for (let i = 0; i < 6; i += 1) {
-      state.rocks.push(makeRock(random, int(random, 1, 3), range(random, 80, WORLD.width - 80), range(random, 80, WORLD.height - 80)));
+      state.shards.push(makeShard(random, int(random, 1, 3), range(random, 80, WORLD.width - 80), range(random, 80, WORLD.height - 80), 1));
     }
   }
 
@@ -248,10 +272,10 @@ export function createWorld(random) {
     state.trauma = 1;
     state.flash = 0.5;
     state.hitStop = Math.max(state.hitStop, 0.09);
-    addParticles(player.x, player.y, 40, '#5df2ff', 380, 0.9, 5);
+    addParticles(player.x, player.y, 40, '#ffd166', 380, 0.9, 5);
     addParticles(player.x, player.y, 20, '#ff5d5d', 300, 0.8, 4);
     addRing(player.x, player.y, 'rgba(255, 93, 93, 0.9)', 90);
-    // Knock the ship away from what hit it, so the death always reads.
+    // Knock the sub away from what hit it, so the death always reads.
     const dx = player.x - sourceX;
     const dy = player.y - sourceY;
     const d = Math.hypot(dx, dy) || 1;
@@ -259,12 +283,32 @@ export function createWorld(random) {
     player.vy = (dy / d) * 420;
     if (state.lives <= 0) {
       player.alive = false;
-      addParticles(player.x, player.y, 60, '#5df2ff', 460, 1.2, 5);
+      addParticles(player.x, player.y, 60, '#ffd166', 460, 1.2, 5);
       addParticles(player.x, player.y, 30, '#ffffff', 300, 0.8, 3);
-      addRing(player.x, player.y, 'rgba(93, 242, 255, 0.9)', 130);
+      addRing(player.x, player.y, 'rgba(255, 209, 102, 0.9)', 130);
       return EVENT_HIT | EVENT_OVER;
     }
     return EVENT_HIT;
+  }
+
+  /** A near miss that pays: called when an enemy passes close without touching. */
+  function grazeCheck(enemy, events) {
+    const player = state.player;
+    if (!player.alive || enemy.grazed) return;
+    const dx = player.x - enemy.x;
+    const dy = player.y - enemy.y;
+    const d = Math.hypot(dx, dy);
+    const touch = player.r * 0.82 + enemy.r * 0.9;
+    if (d < touch + GRAZE.radius && d > touch) {
+      enemy.grazed = true;
+      state.grazes += 1;
+      state.score += GRAZE.score;
+      addFloat(player.x, player.y - 30, `GRAZE +${GRAZE.score}`, '#b8fff0', 16);
+      addParticles(player.x, player.y, 4, '#b8fff0', 140, 0.3, 2.5);
+      events.value |= EVENT_GRAZE;
+    } else if (d > GRAZE.reset) {
+      enemy.grazed = false;
+    }
   }
 
   function stepPlayer(dt, ctrl, events) {
@@ -322,7 +366,7 @@ export function createWorld(random) {
         if (state.parts.length < POOL.particles) {
           state.parts.push({
             x: player.x, y: player.y, vx: 0, vy: 0,
-            life: 0.3, maxLife: 0.3, size: player.r, color: '#5df2ff',
+            life: 0.3, maxLife: 0.3, size: player.r, color: '#ffd166',
             ring: false, drag: 0, after: true, angle: player.angle,
           });
         }
@@ -331,13 +375,13 @@ export function createWorld(random) {
 
     player.x += player.vx * dt;
     player.y += player.vy * dt;
-    // Soft walls: the ship bounces gently instead of stopping dead.
+    // Soft walls: the sub bounces gently instead of stopping dead.
     if (player.x < player.r) { player.x = player.r; player.vx = Math.abs(player.vx) * 0.5; }
     if (player.x > WORLD.width - player.r) { player.x = WORLD.width - player.r; player.vx = -Math.abs(player.vx) * 0.5; }
     if (player.y < player.r) { player.y = player.r; player.vy = Math.abs(player.vy) * 0.5; }
     if (player.y > WORLD.height - player.r) { player.y = WORLD.height - player.r; player.vy = -Math.abs(player.vy) * 0.5; }
 
-    // Engine trail while thrusting.
+    // Propeller bubbles while thrusting.
     if (moving && random() < 0.85) {
       const backX = player.x - Math.cos(player.angle) * (player.r + 4);
       const backY = player.y - Math.sin(player.angle) * (player.r + 4);
@@ -347,7 +391,7 @@ export function createWorld(random) {
           vx: -player.vx * 0.12 + range(random, -30, 30),
           vy: -player.vy * 0.12 + range(random, -30, 30),
           life: range(random, 0.25, 0.45), maxLife: 0.45,
-          size: range(random, 2, 4.5), color: pick(random, ['#5df2ff', '#ffd166', '#7ab8ff']),
+          size: range(random, 2, 4.5), color: pick(random, ['#b8fff0', '#ffd166', '#7ab8ff']),
           ring: false, drag: 1.5,
         });
       }
@@ -385,38 +429,38 @@ export function createWorld(random) {
     }
   }
 
-  function hitRock(bullet, rock, events) {
-    rock.hp -= 1;
-    rock.flash = 0.12;
-    addParticles(bullet.x, bullet.y, 5, '#e8c9a0', 200, 0.35, 3);
-    if (rock.hp > 0) return;
+  function hitShard(bullet, shard, events) {
+    shard.hp -= 1;
+    shard.flash = 0.12;
+    addParticles(bullet.x, bullet.y, 5, '#d3c8ff', 200, 0.35, 3);
+    if (shard.hp > 0) return;
     state.kills += 1;
-    addScore(rock.x, rock.y, ROCK.score[rock.size]);
-    explodeRock(rock);
+    addScore(shard.x, shard.y, SHARD.score[shard.size]);
+    burstShard(shard);
     events.value |= EVENT_BOOM;
   }
 
   function stepCombat(dt, events) {
-    // Bullets against rocks, seekers and comets.
+    // Harpoons against shards, eels, rays and glimmerfish.
     for (let i = state.bullets.length - 1; i >= 0; i -= 1) {
       const b = state.bullets[i];
       let spent = false;
-      for (let j = state.rocks.length - 1; j >= 0; j -= 1) {
-        const rock = state.rocks[j];
-        const dx = b.x - rock.x;
-        const dy = b.y - rock.y;
-        const rr = rock.r + b.r;
+      for (let j = state.shards.length - 1; j >= 0; j -= 1) {
+        const shard = state.shards[j];
+        const dx = b.x - shard.x;
+        const dy = b.y - shard.y;
+        const rr = shard.r + b.r;
         if (dx * dx + dy * dy < rr * rr) {
-          const wasAlive = rock.hp > 1;
-          hitRock(b, rock, events);
-          if (!wasAlive) state.rocks.splice(j, 1);
+          const wasAlive = shard.hp > 1;
+          hitShard(b, shard, events);
+          if (!wasAlive) state.shards.splice(j, 1);
           spent = true;
           break;
         }
       }
       if (spent) { state.bullets.splice(i, 1); continue; }
-      for (let j = state.seekers.length - 1; j >= 0; j -= 1) {
-        const s = state.seekers[j];
+      for (let j = state.eels.length - 1; j >= 0; j -= 1) {
+        const s = state.eels[j];
         const dx = b.x - s.x;
         const dy = b.y - s.y;
         const rr = s.r + b.r;
@@ -425,9 +469,9 @@ export function createWorld(random) {
           addParticles(b.x, b.y, 5, '#ff5d7a', 200, 0.35, 3);
           if (s.hp <= 0) {
             state.kills += 1;
-            addScore(s.x, s.y, SEEKER.score);
-            killSeeker(s);
-            state.seekers.splice(j, 1);
+            addScore(s.x, s.y, EEL.score);
+            killEel(s);
+            state.eels.splice(j, 1);
             events.value |= EVENT_BOOM;
           }
           spent = true;
@@ -435,8 +479,8 @@ export function createWorld(random) {
         }
       }
       if (spent) { state.bullets.splice(i, 1); continue; }
-      for (let j = state.comets.length - 1; j >= 0; j -= 1) {
-        const c = state.comets[j];
+      for (let j = state.rays.length - 1; j >= 0; j -= 1) {
+        const c = state.rays[j];
         if (c.warn > 0) continue;
         const dx = b.x - c.x;
         const dy = b.y - c.y;
@@ -446,12 +490,27 @@ export function createWorld(random) {
           addParticles(b.x, b.y, 5, '#ff9f43', 220, 0.35, 3);
           if (c.hp <= 0) {
             state.kills += 1;
-            addScore(c.x, c.y, COMET.score);
+            addScore(c.x, c.y, RAY.score);
             addParticles(c.x, c.y, 26, '#ff9f43', 320, 0.8, 4);
             addRing(c.x, c.y, 'rgba(255, 159, 67, 0.9)', 70);
-            state.comets.splice(j, 1);
+            state.rays.splice(j, 1);
             events.value |= EVENT_BOOM;
           }
+          spent = true;
+          break;
+        }
+      }
+      if (spent) { state.bullets.splice(i, 1); continue; }
+      for (let j = state.glimmers.length - 1; j >= 0; j -= 1) {
+        const g = state.glimmers[j];
+        const dx = b.x - g.x;
+        const dy = b.y - g.y;
+        const rr = g.r + b.r;
+        if (dx * dx + dy * dy < rr * rr) {
+          state.kills += 1;
+          addScore(g.x, g.y, GLIMMER.score);
+          killGlimmer(g, events);
+          state.glimmers.splice(j, 1);
           spent = true;
           break;
         }
@@ -462,33 +521,34 @@ export function createWorld(random) {
 
   function stepEnemies(dt, events) {
     const player = state.player;
-    for (const rock of state.rocks) {
-      rock.x += rock.vx * dt;
-      rock.y += rock.vy * dt;
-      rock.rot += rock.vr * dt;
-      rock.flash = Math.max(0, rock.flash - dt);
-      if (rock.x < -rock.r - 20) rock.x = WORLD.width + rock.r + 10;
-      if (rock.x > WORLD.width + rock.r + 20) rock.x = -rock.r - 10;
-      if (rock.y < -rock.r - 20) rock.y = WORLD.height + rock.r + 10;
-      if (rock.y > WORLD.height + rock.r + 20) rock.y = -rock.r - 10;
+    for (const shard of state.shards) {
+      shard.x += shard.vx * dt;
+      shard.y += shard.vy * dt;
+      shard.rot += shard.vr * dt;
+      shard.flash = Math.max(0, shard.flash - dt);
+      if (shard.x < -shard.r - 20) shard.x = WORLD.width + shard.r + 10;
+      if (shard.x > WORLD.width + shard.r + 20) shard.x = -shard.r - 10;
+      if (shard.y < -shard.r - 20) shard.y = WORLD.height + shard.r + 10;
+      if (shard.y > WORLD.height + shard.r + 20) shard.y = -shard.r - 10;
       if (player.alive && player.invuln <= 0 && player.dashTimer <= 0) {
-        const dx = player.x - rock.x;
-        const dy = player.y - rock.y;
-        const rr = player.r * 0.82 + rock.r * 0.9;
-        if (dx * dx + dy * dy < rr * rr) events.value |= damagePlayer(rock.x, rock.y);
+        const dx = player.x - shard.x;
+        const dy = player.y - shard.y;
+        const rr = player.r * 0.82 + shard.r * 0.9;
+        if (dx * dx + dy * dy < rr * rr) events.value |= damagePlayer(shard.x, shard.y);
+        else grazeCheck(shard, events);
       }
     }
-    for (let i = state.seekers.length - 1; i >= 0; i -= 1) {
-      const s = state.seekers[i];
+    for (let i = state.eels.length - 1; i >= 0; i -= 1) {
+      const s = state.eels[i];
       s.pulse += dt * 6;
       if (player.alive) {
         const dx = player.x - s.x;
         const dy = player.y - s.y;
         const d = Math.hypot(dx, dy) || 1;
-        s.vx += (dx / d) * SEEKER.accel * dt;
-        s.vy += (dy / d) * SEEKER.accel * dt;
+        s.vx += (dx / d) * EEL.accel * dt;
+        s.vy += (dy / d) * EEL.accel * dt;
         const speed = Math.hypot(s.vx, s.vy);
-        const max = SEEKER.maxSpeed + state.wave * 6;
+        const max = (EEL.maxSpeed + state.wave * 6) * phaseForWave(state.wave).eelSpeed;
         if (speed > max) { s.vx = (s.vx / speed) * max; s.vy = (s.vy / speed) * max; }
       }
       s.x += s.vx * dt;
@@ -500,14 +560,14 @@ export function createWorld(random) {
         const dy = player.y - s.y;
         const rr = player.r * 0.82 + s.r * 0.9;
         if (dx * dx + dy * dy < rr * rr) {
-          state.seekers.splice(i, 1);
+          state.eels.splice(i, 1);
           addParticles(s.x, s.y, 22, '#ff5d7a', 300, 0.8, 4);
           events.value |= damagePlayer(s.x, s.y);
-        }
+        } else grazeCheck(s, events);
       }
     }
-    for (let i = state.comets.length - 1; i >= 0; i -= 1) {
-      const c = state.comets[i];
+    for (let i = state.rays.length - 1; i >= 0; i -= 1) {
+      const c = state.rays[i];
       if (c.warn > 0) {
         c.warn -= dt;
         continue;
@@ -527,7 +587,7 @@ export function createWorld(random) {
         }
       }
       if (c.x < -80 || c.x > WORLD.width + 80 || c.y < -80 || c.y > WORLD.height + 80) {
-        state.comets.splice(i, 1);
+        state.rays.splice(i, 1);
         continue;
       }
       if (player.alive && player.invuln <= 0 && player.dashTimer <= 0) {
@@ -535,51 +595,76 @@ export function createWorld(random) {
         const dy = player.y - c.y;
         const rr = player.r * 0.82 + c.r * 0.9;
         if (dx * dx + dy * dy < rr * rr) {
-          state.comets.splice(i, 1);
+          state.rays.splice(i, 1);
           events.value |= damagePlayer(c.x, c.y);
+        } else grazeCheck(c, events);
+      }
+    }
+    for (let i = state.glimmers.length - 1; i >= 0; i -= 1) {
+      const g = state.glimmers[i];
+      g.x += g.vx * dt;
+      g.y += g.vy * dt;
+      g.pulse += dt * 8;
+      if (g.x < -60 || g.x > WORLD.width + 60 || g.y < -60 || g.y > WORLD.height + 60) {
+        state.glimmers.splice(i, 1);
+        continue;
+      }
+      if (player.alive && player.invuln <= 0 && player.dashTimer <= 0) {
+        const dx = player.x - g.x;
+        const dy = player.y - g.y;
+        const rr = player.r * 0.82 + g.r * 0.9;
+        if (dx * dx + dy * dy < rr * rr) {
+          state.glimmers.splice(i, 1);
+          events.value |= damagePlayer(g.x, g.y);
         }
       }
     }
   }
 
-  function stepCores(dt, events) {
+  function stepPearls(dt, events) {
     const player = state.player;
-    for (let i = state.cores.length - 1; i >= 0; i -= 1) {
-      const core = state.cores[i];
-      core.life -= dt;
-      core.pulse += dt * 5;
+    for (let i = state.pearls.length - 1; i >= 0; i -= 1) {
+      const pearl = state.pearls[i];
+      pearl.life -= dt;
+      pearl.pulse += dt * 5;
       if (player.alive) {
-        const dx = player.x - core.x;
-        const dy = player.y - core.y;
+        const dx = player.x - pearl.x;
+        const dy = player.y - pearl.y;
         const d = Math.hypot(dx, dy) || 1;
         if (d < PLAYER.magnetRadius) {
           const pull = 620 * (1 - d / PLAYER.magnetRadius) + 120;
-          core.vx += (dx / d) * pull * dt;
-          core.vy += (dy / d) * pull * dt;
+          pearl.vx += (dx / d) * pull * dt;
+          pearl.vy += (dy / d) * pull * dt;
         }
       }
-      core.vx *= Math.exp(-1.2 * dt);
-      core.vy *= Math.exp(-1.2 * dt);
-      core.x += core.vx * dt;
-      core.y += core.vy * dt;
-      if (core.life <= 0) { state.cores.splice(i, 1); continue; }
+      pearl.vx *= Math.exp(-1.2 * dt);
+      pearl.vy *= Math.exp(-1.2 * dt);
+      pearl.x += pearl.vx * dt;
+      pearl.y += pearl.vy * dt;
+      if (pearl.life <= 0) { state.pearls.splice(i, 1); continue; }
       if (player.alive) {
-        const dx = player.x - core.x;
-        const dy = player.y - core.y;
+        const dx = player.x - pearl.x;
+        const dy = player.y - pearl.y;
         const rr = PLAYER.collectRadius;
         if (dx * dx + dy * dy < rr * rr) {
-          state.coresGot += 1;
+          state.pearlsGot += 1;
           state.combo += 1;
           state.comboTimer = COMBO_WINDOW;
           state.mult = 1 + Math.min(Math.floor(state.combo / 4), MAX_COMBO_MULT - 1);
-          const gained = CORE.value * state.mult;
+          const gained = PEARL.value * state.mult;
           state.score += gained;
-          addFloat(core.x, core.y - 14, `+${gained}`, '#7dff9e', 16);
+          addFloat(pearl.x, pearl.y - 14, `+${gained}`, '#b8fff0', 16);
           if (state.combo > 0 && state.combo % 8 === 0) {
             addFloat(player.x, player.y - 34, `COMBO x${state.mult}`, '#ffd166', 22);
           }
-          addParticles(core.x, core.y, 8, '#7dff9e', 180, 0.45, 3);
-          state.cores.splice(i, 1);
+          // Twenty pearls chained without a break: the harpoon gun overdrives.
+          if (state.combo >= OVERDRIVE.comboNeeded && player.overdriveTimer <= 0) {
+            player.overdriveTimer = OVERDRIVE.duration;
+            addFloat(player.x, player.y - 56, 'OVERDRIVE!', '#ff9f43', 24);
+            events.value |= EVENT_OVERDRIVE;
+          }
+          addParticles(pearl.x, pearl.y, 8, '#b8fff0', 180, 0.45, 3);
+          state.pearls.splice(i, 1);
           events.value |= EVENT_PICKUP;
         }
       }
@@ -621,43 +706,64 @@ export function createWorld(random) {
       }
       return;
     }
-    // Fight: trickle the wave's enemies in, then wait for the field to clear.
+    // Fight: trickle the wave's creatures in, then wait for the trench to clear.
     const left = state.spawnLeft;
-    if (left.rocks + left.seekers + left.comets > 0) {
+    if (left.shards + left.eels + left.rays + left.glimmers > 0) {
       state.spawnTimer -= dt;
       if (state.spawnTimer <= 0) {
-        state.spawnTimer = WAVE.spawnInterval(state.wave);
+        state.spawnTimer = WAVE.spawnInterval(state.wave) * phaseForWave(state.wave).spawn;
         const player = state.player;
-        if (left.rocks > 0) {
-          left.rocks -= 1;
+        const phase = phaseForWave(state.wave);
+        if (left.shards > 0) {
+          left.shards -= 1;
           const at = edgeSpawn(random, player);
-          state.rocks.push(makeRock(random, pick(random, [3, 3, 2, 2, 1]), at.x, at.y));
-        } else if (left.seekers > 0) {
-          left.seekers -= 1;
+          const size = pick(random, [3, 3, 2, 2, 1]);
+          state.shards.push(makeShard(random, size, at.x, at.y, phase.shardSpeed));
+          // Shards drift in clusters: a second one sometimes joins the first,
+          // so the trench stays crowded and the frame stays busy.
+          if (left.shards > 0 && random() < 0.35) {
+            left.shards -= 1;
+            state.shards.push(makeShard(random, size, at.x + range(random, -70, 70), at.y + range(random, -70, 70), phase.shardSpeed));
+          }
+        } else if (left.eels > 0) {
+          left.eels -= 1;
           const at = edgeSpawn(random, player);
-          state.seekers.push({
-            x: at.x, y: at.y, vx: 0, vy: 0, r: SEEKER.radius, hp: SEEKER.hp, pulse: 0,
+          state.eels.push({
+            x: at.x, y: at.y, vx: 0, vy: 0, r: EEL.radius, hp: EEL.hp, pulse: 0, grazed: false,
           });
-        } else if (left.comets > 0) {
-          left.comets -= 1;
+        } else if (left.rays > 0) {
+          left.rays -= 1;
           const fromLeft = random() < 0.5;
           const y = range(random, 100, WORLD.height - 100);
           const x = fromLeft ? -40 : WORLD.width + 40;
           const targetY = range(random, 60, WORLD.height - 60);
           const heading = Math.atan2(targetY - y, (fromLeft ? WORLD.width : 0) - x);
-          state.comets.push({
+          state.rays.push({
             x, y,
-            vx: Math.cos(heading) * COMET.speed,
-            vy: Math.sin(heading) * COMET.speed,
-            r: COMET.radius, hp: COMET.hp, warn: COMET.warnTime,
-            warnX: x, warnY: y, warnHeading: heading, trailTimer: 0,
+            vx: Math.cos(heading) * RAY.speed,
+            vy: Math.sin(heading) * RAY.speed,
+            r: RAY.radius, hp: RAY.hp, warn: RAY.warnTime,
+            warnX: x, warnY: y, warnHeading: heading, trailTimer: 0, grazed: false,
           });
-          addFloat(x < 0 ? 90 : WORLD.width - 90, y, 'COMET INCOMING', '#ff9f43', 16);
+          addFloat(x < 0 ? 90 : WORLD.width - 90, y, 'TORPEDO RAY INCOMING', '#ff9f43', 16);
+        } else if (left.glimmers > 0) {
+          left.glimmers -= 1;
+          const fromLeft = random() < 0.5;
+          const y = range(random, 120, WORLD.height - 120);
+          const x = fromLeft ? -40 : WORLD.width + 40;
+          const dir = fromLeft ? 1 : -1;
+          state.glimmers.push({
+            x, y,
+            vx: dir * GLIMMER.speed,
+            vy: range(random, -60, 60),
+            r: GLIMMER.radius, pulse: 0,
+          });
+          addFloat(WORLD.width / 2, 120, 'A GLIMMERFISH DARTS BY — 500!', '#ffd94d', 18);
         }
       }
       return;
     }
-    if (state.rocks.length === 0 && state.seekers.length === 0 && state.comets.length === 0) {
+    if (state.shards.length === 0 && state.eels.length === 0 && state.rays.length === 0 && state.glimmers.length === 0) {
       const bonus = WAVE.clearBonus(state.wave);
       state.score += bonus;
       state.waveState = 'clear';
@@ -695,18 +801,18 @@ export function createWorld(random) {
       stepBullets(dt);
       stepCombat(dt, events);
       stepEnemies(dt, events);
-      stepCores(dt, events);
+      stepPearls(dt, events);
       stepWaves(dt, events);
     } else {
-      // Attract mode behind the title screen: rocks drift, nothing hunts.
-      for (const rock of state.rocks) {
-        rock.x += rock.vx * dt;
-        rock.y += rock.vy * dt;
-        rock.rot += rock.vr * dt;
-        if (rock.x < -rock.r - 20) rock.x = WORLD.width + rock.r + 10;
-        if (rock.x > WORLD.width + rock.r + 20) rock.x = -rock.r - 10;
-        if (rock.y < -rock.r - 20) rock.y = WORLD.height + rock.r + 10;
-        if (rock.y > WORLD.height + rock.r + 20) rock.y = -rock.r - 10;
+      // Attract mode behind the title screen: shards drift, nothing hunts.
+      for (const shard of state.shards) {
+        shard.x += shard.vx * dt;
+        shard.y += shard.vy * dt;
+        shard.rot += shard.vr * dt;
+        if (shard.x < -shard.r - 20) shard.x = WORLD.width + shard.r + 10;
+        if (shard.x > WORLD.width + shard.r + 20) shard.x = -shard.r - 10;
+        if (shard.y < -shard.r - 20) shard.y = WORLD.height + shard.r + 10;
+        if (shard.y > WORLD.height + shard.r + 20) shard.y = -shard.r - 10;
       }
     }
     stepParticles(dt);

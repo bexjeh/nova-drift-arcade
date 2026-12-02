@@ -12,7 +12,7 @@
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createAudio } from './audio.js';
-import { createWorld, EVENT_BOOM, EVENT_CLEAR, EVENT_DASH, EVENT_HIT, EVENT_OVER, EVENT_PICKUP, EVENT_SHOOT, EVENT_WAVE } from './world.js';
+import { createWorld, EVENT_BOOM, EVENT_CLEAR, EVENT_DASH, EVENT_GRAZE, EVENT_HIT, EVENT_OVER, EVENT_OVERDRIVE, EVENT_PICKUP, EVENT_SHOOT, EVENT_WAVE } from './world.js';
 import { ACTION_CONFIRM, ACTION_MUTE, ACTION_PAUSE, ACTION_RESTART, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { stageShot } from './shots.js';
@@ -48,9 +48,18 @@ function saveBest(value) {
 }
 
 function runShot(name) {
-  const scene = stageShot(name, world);
+  const scene = stageShot(name, world, seed);
   renderer.snapCamera(world.state);
-  window.__shotState = { screen: scene.screen, score: world.state.score, lives: world.state.lives, wave: world.state.wave, kills: world.state.kills };
+  const s = world.state;
+  window.__shotState = {
+    screen: scene.screen, score: s.score, lives: s.lives, wave: s.wave, kills: s.kills,
+    pearls: s.pearlsGot, grazes: s.grazes,
+    onScreen: {
+      shards: s.shards.length, eels: s.eels.length, rays: s.rays.length,
+      glimmers: s.glimmers.length, pearls: s.pearls.length, bullets: s.bullets.length,
+      parts: s.parts.length, floats: s.floats.length,
+    },
+  };
   let painted = 0;
   function paint() {
     renderer.draw(world.state, scene.screen, scene.best, STEP, world.state.time);
@@ -120,6 +129,8 @@ function runGame() {
     if (events & EVENT_DASH) audio.dash();
     if (events & EVENT_WAVE) audio.wave();
     if (events & EVENT_CLEAR) audio.clear();
+    if (events & EVENT_OVERDRIVE) audio.overdrive();
+    if (events & EVENT_GRAZE) audio.graze();
     if (events & EVENT_HIT) {
       audio.hit();
       announce(world.state.lives === 1 ? 'Hit. 1 life left.' : `Hit. ${world.state.lives} lives left.`);
@@ -162,11 +173,16 @@ function runGame() {
       }
     } else {
       accumulator = 0;
+      // Off the playfield the world stops, but the hit flash and the shake
+      // must still fade: otherwise the game-over screen keeps its red wash
+      // and keeps wobbling behind the final score forever.
+      world.state.flash = Math.max(0, world.state.flash - dt * 1.8);
+      world.state.trauma = Math.max(0, world.state.trauma - dt * 1.6);
     }
     renderer.draw(world.state, screen, best, dt, elapsed);
   }
 
-  // Leaving the tab pauses a running game rather than letting rocks fall unseen.
+  // Leaving the tab pauses a running game rather than letting shards drift unseen.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
@@ -180,6 +196,8 @@ function runGame() {
     get lives() { return world.state.lives; },
     get wave() { return world.state.wave; },
     get kills() { return world.state.kills; },
+    get pearls() { return world.state.pearlsGot; },
+    get grazes() { return world.state.grazes; },
     get combo() { return world.state.combo; },
     get player() {
       const p = world.state.player;
@@ -187,7 +205,7 @@ function runGame() {
     },
   };
 
-  announce('Nova Drift. Press Space or click to launch.');
+  announce('Trenchlight. Press Space or click to dive.');
   requestAnimationFrame(frame);
 }
 

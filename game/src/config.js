@@ -1,6 +1,6 @@
-// NOVA DRIFT — every tuning number and colour in one place. The world is a
-// 1600x900 arena; the renderer shows a 1280x720 window of it through a camera
-// that lerps after the ship, so no rule below depends on the screen size.
+// TRENCHLIGHT — every tuning number and colour in one place. The world is a
+// 1600x900 trench; the renderer shows a 1280x720 window of it through a camera
+// that lerps after the submersible, so no rule below depends on the screen size.
 
 export const VIEW = { width: 1280, height: 720 };
 export const WORLD = { width: 1600, height: 900 };
@@ -12,7 +12,7 @@ export const PLAYER = {
   radius: 16,
   accel: 1500,
   drag: 2.6,
-  maxSpeed: 360,
+  maxSpeed: 380,
   turnRate: 14,
   fireInterval: 0.13,
   overdriveInterval: 0.07,
@@ -22,7 +22,7 @@ export const PLAYER = {
   dashTime: 0.22,
   dashCooldown: 1.6,
   invulnerableAfterHit: 2.2,
-  magnetRadius: 150,
+  magnetRadius: 160,
   collectRadius: 30,
 };
 
@@ -30,15 +30,16 @@ export const LIVES = 3;
 export const COMBO_WINDOW = 3.0;
 export const MAX_COMBO_MULT = 5;
 
-/** Rock sizes: 3 large, 2 medium, 1 small. */
-export const ROCK = {
+/** Shard sizes: 3 large, 2 medium, 1 small. A shattered shard splits in two. */
+export const SHARD = {
   radius: { 3: 46, 2: 30, 1: 17 },
   score: { 3: 40, 2: 25, 1: 15 },
   speed: { 3: 55, 2: 85, 1: 125 },
   hp: { 3: 3, 2: 2, 1: 1 },
 };
 
-export const SEEKER = {
+/** Hunter eels: they chase the submersible and die in two harpoons. */
+export const EEL = {
   radius: 17,
   hp: 2,
   score: 80,
@@ -46,7 +47,8 @@ export const SEEKER = {
   maxSpeed: 165,
 };
 
-export const COMET = {
+/** Torpedo rays: they telegraph a dashed line, then streak across it. */
+export const RAY = {
   radius: 20,
   hp: 2,
   score: 120,
@@ -54,14 +56,25 @@ export const COMET = {
   warnTime: 0.9,
 };
 
-export const CORE = { radius: 9, value: 10, life: 9 };
+/** Pearls: the glowing salvage shards drop when they shatter. */
+export const PEARL = { radius: 9, value: 10, life: 12 };
 
-/** Wave N fields this many rocks, plus seekers from wave 2 and comets from wave 3. */
+/** Glimmerfish: one rare golden fish per wave from wave 2 — fast, worth 500, drops 3 pearls. */
+export const GLIMMER = { radius: 14, score: 500, speed: 520, pearls: 3 };
+
+/** Graze: a shard, eel or ray that passes close without touching pays for the nerve. */
+export const GRAZE = { radius: 34, score: 25, reset: 260 };
+
+/** Overdrive: chaining 20 pearls without a break fires the harpoon gun twice as fast for 4 s. */
+export const OVERDRIVE = { comboNeeded: 20, duration: 4 };
+
+/** Wave N fields this many shards, plus eels from phase 2 and rays from phase 3. */
 export const WAVE = {
-  rocks: (wave) => 7 + wave * 4,
-  seekers: (wave) => (wave >= 2 ? wave - 1 : 0),
-  comets: (wave) => (wave >= 3 ? Math.min(wave - 2, 4) : 0),
-  spawnInterval: (wave) => Math.max(0.2, 0.62 - wave * 0.05),
+  shards: (wave) => 8 + wave * 4,
+  eels: (wave) => (wave >= 3 ? wave - 2 : 0),
+  rays: (wave) => (wave >= 5 ? Math.min(wave - 4, 4) : 0),
+  glimmers: (wave) => (wave >= 2 ? 1 : 0),
+  spawnInterval: (wave) => Math.max(0.18, 0.55 - wave * 0.05),
   clearBonus: (wave) => 200 + wave * 100,
   breather: 2.6,
 };
@@ -70,35 +83,40 @@ export const WAVE = {
 export const POOL = { particles: 420, floaters: 24, bullets: 96 };
 
 export const PALETTE = {
-  spaceTop: '#070b1d',
-  spaceBottom: '#120a2e',
-  nebulaA: '#2a1b5e',
-  nebulaB: '#0e3a5c',
-  nebulaC: '#5c1b3a',
-  star: '#dfe8ff',
-  grid: 'rgba(120, 160, 255, 0.05)',
-  player: '#5df2ff',
-  playerDark: '#1b7fa8',
+  waterTop: '#06233d',
+  waterBottom: '#010a18',
+  rayA: 'rgba(46, 160, 190, 0.20)',
+  rayB: 'rgba(46, 190, 160, 0.13)',
+  snow: '#cfe8ff',
+  kelp: '#0a2f2b',
+  kelpEdge: '#14524a',
+  grid: 'rgba(120, 200, 255, 0.05)',
+  player: '#ffd166',
+  playerDark: '#a86f1b',
+  playerDome: '#eafcff',
+  lightCone: 'rgba(190, 240, 255, 0.13)',
   bullet: '#ffe066',
-  rock: '#b08968',
-  rockDark: '#6b4a35',
-  rockEdge: '#e8c9a0',
-  seeker: '#ff5d7a',
-  seekerEye: '#ffd166',
-  comet: '#ff9f43',
-  core: '#7dff9e',
-  coreGlow: '#2aff7a',
+  shard: '#8b7bff',
+  shardDark: '#4a3a8c',
+  shardEdge: '#d3c8ff',
+  shardCore: '#b7a6ff',
+  eel: '#ff5d7a',
+  eelEye: '#ffd166',
+  ray: '#ff9f43',
+  pearl: '#b8fff0',
+  pearlGlow: '#2affc9',
+  glimmer: '#ffd94d',
   shield: '#7ab8ff',
   text: '#eef3ff',
   muted: '#9aa7c7',
   danger: '#ff5d5d',
   gold: '#ffd166',
-  panel: 'rgba(10, 16, 36, 0.72)',
-  panelEdge: 'rgba(140, 180, 255, 0.35)',
+  panel: 'rgba(4, 18, 32, 0.72)',
+  panelEdge: 'rgba(140, 200, 255, 0.35)',
 };
 
 export const FONT = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
 export const FONT_DISPLAY = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
 
 /** Where the best score is kept between visits (this browser only). */
-export const BEST_KEY = 'nova-drift.best';
+export const BEST_KEY = 'trenchlight.best';

@@ -1,22 +1,23 @@
-# Nova Drift — Salvage the Falling Stars
+# Trenchlight — Salvage the Glowing Deep
 
 [![make.fun · best-arcade-game-20261201-2000](https://make.fun/badge/best-arcade-game-20261201-2000.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000)
 [![rank](https://make.fun/badge/best-arcade-game-20261201-2000/bexjeh/nova-drift-arcade/rank.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000/leaderboard)
 [![reward](https://make.fun/badge/best-arcade-game-20261201-2000/bexjeh/nova-drift-arcade/reward.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000)
 
-A complete, original arcade game for make.fun's "Make the best arcade game" bounty. You are the pilot of a salvage skiff in a drifting asteroid field: blast rocks apart, grab the green cores they drop, and chain pickups into a combo multiplier — while seekers hunt you down and comets telegraph their deadly path across the arena.
+A complete, original arcade game for make.fun's "Make the best arcade game" bounty. You are the pilot of a salvage submersible in a glowing trench: shatter crystal shards, gather the pearls they drop, and chain pickups into a combo multiplier — while hunter eels chase you down, torpedo rays telegraph their deadly path, and a golden glimmerfish worth 500 darts past if you are quick enough to catch it.
 
 ## How it plays
 
-- **Fly with WASD / arrow keys** — the skiff accelerates and drifts with real inertia, never stopping dead. **Aim with the mouse, hold click or Space to fire.**
+- **Dive with WASD / arrow keys** — the sub accelerates and drifts with real inertia, never stopping dead, its searchlight cone sweeping where you aim. **Aim with the mouse, hold click or Space to fire harpoons.**
 - **Dash with Shift or right-click** — a burst of speed with brief invulnerability, on a 1.6 s cooldown. A dash pressed a moment early is queued and fires the instant it is ready.
-- **Rocks split when shot** — large rocks break into medium ones, medium into small, so every kill changes the field. Destroyed rocks drop green cores: collect them fast to build a combo multiplier up to x5.
-- **Waves escalate** — each wave fields more rocks, seekers join from wave 2, and comets streak across from wave 3 with a dashed warning line first. Clearing a wave pays a bonus; every second wave restores a shield.
-- **Three lives, one reason for every death** — a hit costs a life, resets the combo, and knocks the ship clear with a shake, a flash and an explosion. The game-over screen shows the final score, the best score, the wave reached, rocks destroyed and cores salvaged.
+- **Shards split when hit** — large crystals break into medium ones, medium into small, so every kill changes the trench. Shattered shards drop glowing pearls: collect them fast to build a combo multiplier up to x5. Chain 20 pearls and the harpoon gun goes into OVERDRIVE.
+- **Five phases of descent** — THE SHALLOWS (waves 1–2, shards only), THE HUNT (3–4, hunter eels join), THE SURGE (5–6, torpedo rays streak the trench), THE SWARM (7–8, everything at once, faster), THE ABYSS (9+, the deep does not let go). Clearing a wave pays a bonus; every second wave restores a shield.
+- **Scoring pays for risk** — pearls are worth more the longer the chain runs, a glimmerfish is worth 500 plus three pearls, and a near miss pays a GRAZE bonus of 25 for the nerve.
+- **Three lives, one reason for every death** — a hit costs a life, resets the combo, and knocks the sub clear with a shake, a flash and an explosion. The game-over screen shows the final score, the best score, the wave reached, shards shattered and pearls salvaged.
 
 ## Feel
 
-Fixed 60 Hz timestep, input buffering, smooth camera that lerps after the ship, hit-stop on kills, particles and floating score text on every action, screen shake scaled to the impact, and a fully synthesised WebAudio soundtrack (bass-and-arp loop plus shoot, explosion, pickup, dash and wave sounds) — no audio files, no network requests, nothing loaded from outside `game/`.
+Fixed 60 Hz timestep, input buffering, smooth camera that lerps after the sub, hit-stop on kills, particles and floating score text on every action, screen shake scaled to the impact, and a fully synthesised WebAudio soundtrack (bass-and-arp loop plus harpoon, explosion, pickup, dash, graze, overdrive and wave sounds) — no audio files, no network requests, nothing loaded from outside `game/`.
 
 ## Run it
 

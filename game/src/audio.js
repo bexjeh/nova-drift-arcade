@@ -155,6 +155,15 @@ export function createAudio() {
       noise(at, 0.18, 0.18, 2400);
       tone(at, 300, 0.16, 'sine', 0.12, 900);
     },
+    overdrive() {
+      if (!context || muted) return;
+      const at = now();
+      [660, 880, 1108.7].forEach((f, i) => tone(at + i * 0.07, f, 0.14, 'square', 0.12));
+    },
+    graze() {
+      if (!context || muted) return;
+      tone(now(), 1567.98, 0.06, 'sine', 0.1);
+    },
     wave() {
       if (!context || muted) return;
       const at = now();
